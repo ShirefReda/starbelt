@@ -44,8 +44,8 @@ function splitCsv(raw) {
 }
 
 const DEFAULT_AGY_MODELS = [
-  "gemini-3.8-flash-medium",
   "gemini-4-hydrogen-medium",
+  "gemini-3.8-flash-medium",
   "gemini-3.8-flash-low",
   "gpt-oss-120b-medium",
 ];

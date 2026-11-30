@@ -302,9 +302,9 @@ describe("Fathy AI Full Chat Context & Orchestration", () => {
     });
     expect(agyChain.length).toBe(4);
     expect(agyChain[0]?.provider).toBe("agy-api");
-    expect(agyChain[0]?.model).toBe("gemini-3.8-flash-medium");
+    expect(agyChain[0]?.model).toBe("gemini-4-hydrogen-medium");
     expect(agyChain[0]?.baseUrl).toBe("https://agy.starbelt.com.eg/v1");
-    expect(agyChain[1]?.model).toBe("gemini-4-hydrogen-medium");
+    expect(agyChain[1]?.model).toBe("gemini-3.8-flash-medium");
     expect(agyChain[2]?.model).toBe("gemini-3.8-flash-low");
     expect(agyChain[3]?.model).toBe("gpt-oss-120b-medium");
 
