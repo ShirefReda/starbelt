@@ -12,8 +12,7 @@ import { FathyAiClient, cleanAssistantReply, fitMessagesToBudget } from "../serv
 import { FathyAgent, splitWhatsAppMessage } from "../server/fathyAgent.mjs";
 import {
   buildProviderChain,
-  isLoopbackGatewayUrl,
-  normalizeGroqBaseUrl,
+  normalizeAgyApiUrl,
 } from "../server/config.mjs";
 import {
   buildQuotationFromDraft,
@@ -287,58 +286,44 @@ describe("Fathy AI Full Chat Context & Orchestration", () => {
     expect(store.isSessionActive(jid)).toBe(false);
   });
 
-  it("cleans thinking tags, splits long WhatsApp messages, and puts Groq qwen/qwen3.8-27b on top", () => {
+  it("cleans thinking tags, splits long WhatsApp messages, and builds agy-api provider chain exclusively", () => {
     expect(cleanAssistantReply("<think>internal thoughts</think> أهلاً بك!")).toBe("أهلاً بك!");
     expect(splitWhatsAppMessage("A".repeat(4000), 1500).length).toBeGreaterThanOrEqual(3);
 
-    // Groq base URL normalization
-    expect(normalizeGroqBaseUrl("https://api.groq.com")).toBe("https://api.groq.com/openai/v1");
-    expect(normalizeGroqBaseUrl("https://api.groq.com/openai")).toBe("https://api.groq.com/openai/v1");
-    expect(normalizeGroqBaseUrl("https://api.groq.com/openai/v1/")).toBe("https://api.groq.com/openai/v1");
+    // AGY-API base URL normalization
+    expect(normalizeAgyApiUrl("https://agy.starbelt.com.eg")).toBe("https://agy.starbelt.com.eg/v1");
+    expect(normalizeAgyApiUrl("https://agy.starbelt.com.eg/")).toBe("https://agy.starbelt.com.eg/v1");
+    expect(normalizeAgyApiUrl("https://agy.starbelt.com.eg/v1/")).toBe("https://agy.starbelt.com.eg/v1");
 
-    // Groq MUST be #1 on top even when Gemini is also configured
-    const groqTopChain = buildProviderChain({
-      GROQ_API_KEY: "gsk-test-key",
-      GROQ_BASE_URL: "https://api.groq.com",
-      GEMINI_API_KEY: "AIza-test-key",
+    // Default model fallback chain when AGY_API_KEY is set
+    const agyChain = buildProviderChain({
+      AGY_API_KEY: "agy_test_key",
+      AGY_API_URL: "https://agy.starbelt.com.eg",
     });
-    expect(groqTopChain[0]?.provider).toBe("groq");
-    expect(groqTopChain[0]?.model).toBe("qwen/qwen3.8-27b");
-    expect(groqTopChain[0]?.baseUrl).toBe("https://api.groq.com/openai/v1");
-    expect(groqTopChain[1]?.provider).toBe("groq");
-    expect(groqTopChain[1]?.model).toBe("openai/gpt-oss-120b");
+    expect(agyChain.length).toBe(4);
+    expect(agyChain[0]?.provider).toBe("agy-api");
+    expect(agyChain[0]?.model).toBe("gemini-3.8-flash-medium");
+    expect(agyChain[0]?.baseUrl).toBe("https://agy.starbelt.com.eg/v1");
+    expect(agyChain[1]?.model).toBe("gemini-4-hydrogen-medium");
+    expect(agyChain[2]?.model).toBe("gemini-3.8-flash-low");
+    expect(agyChain[3]?.model).toBe("gpt-oss-120b-medium");
 
-    // Official Gemini API key alone
-    const geminiApiChain = buildProviderChain({
-      GEMINI_API_KEY: "AIza-test-key",
+    // Custom AGY_MODELS CSV overrides defaults cleanly
+    const customAgyChain = buildProviderChain({
+      AGY_API_KEY: "agy_test_key",
+      AGY_MODELS: "claude-sonnet-4-6,gemini-4-hydrogen-high",
     });
-    expect(geminiApiChain[0]?.provider).toBe("gemini");
-    expect(geminiApiChain[0]?.model).toBe("gemini-2.5-flash");
-    expect(geminiApiChain[1]?.provider).toBe("gemini");
-    expect(geminiApiChain[1]?.model).toBe("gemini-2.5-flash-lite");
+    expect(customAgyChain.map((r: { model: string }) => r.model)).toEqual([
+      "claude-sonnet-4-6",
+      "gemini-4-hydrogen-high",
+    ]);
 
-    // Private loopback agy gateway (127.0.0.1 only)
-    const localGatewayChain = buildProviderChain({
+    // Legacy AI providers (Groq/Gemini/Requesty/UnoRouter/Logfare/local loopback gateway) are completely removed
+    const legacyIgnored = buildProviderChain({
+      GROQ_API_KEY: "gsk-old",
+      GEMINI_API_KEY: "AIza-old",
       AGY_GATEWAY_URL: "http://127.0.0.1:8787",
       AGY_GATEWAY_TOKEN: "a".repeat(40),
-    });
-    expect(localGatewayChain).toHaveLength(1);
-    expect(localGatewayChain[0]?.provider).toBe("gemini-gateway");
-    expect(localGatewayChain[0]?.model).toBe("gemini-3.8-flash-medium");
-
-    // Public/non-loopback gateway URL MUST be rejected (Hard Rule #4)
-    expect(isLoopbackGatewayUrl("http://127.0.0.1:8787")).toBe(true);
-    expect(isLoopbackGatewayUrl("http://localhost:8787")).toBe(true);
-    expect(isLoopbackGatewayUrl("https://evil.example.com")).toBe(false);
-    expect(isLoopbackGatewayUrl("http://0.0.0.0:8787")).toBe(false);
-    const rejectedPublic = buildProviderChain({
-      AGY_GATEWAY_URL: "https://public.example.com",
-      AGY_GATEWAY_TOKEN: "a".repeat(40),
-    });
-    expect(rejectedPublic).toHaveLength(0);
-
-    // Old third-party providers (Requesty/UnoRouter/Logfare) are completely removed
-    const legacyIgnored = buildProviderChain({
       REQUESTY_API_KEY: "rqsty-old",
       UNOROUTER_API_KEY: "sk-old",
       LOGFARE_API_KEY: "lfu-old",
@@ -393,49 +378,71 @@ describe("Fathy AI Full Chat Context & Orchestration", () => {
     expect(sentTargets).toEqual(["201012345678@s.whatsapp.net"]);
   });
 
-  it("tracks per-model cooldowns and private-gateway owner-only mode in FathyAiClient", () => {
+  it("tracks per-model cooldowns and sends X-API-Key + Authorization Bearer to agy-api", async () => {
     const client = new FathyAiClient([
       {
-        provider: "gemini",
-        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-        apiKey: "k",
-        model: "gemini-2.5-flash",
-        defaultCooldownSec: 20,
+        provider: "agy-api",
+        baseUrl: "https://agy.starbelt.com.eg/v1",
+        apiKey: "agy-test-secret",
+        model: "gemini-3.8-flash-medium",
+        defaultCooldownSec: 15,
       },
     ]);
     const route = client.providers[0];
     expect(client.isInCooldown(route)).toBe(false);
     client.setCooldown(route, 60);
     expect(client.isInCooldown(route)).toBe(true);
-    expect(client.isPrivateGatewayOnly()).toBe(false);
 
-    const gwOnly = new FathyAiClient([
-      {
-        provider: "gemini-gateway",
-        baseUrl: "http://127.0.0.1:8787",
-        apiKey: "a".repeat(40),
-        model: "gemini-3.8-flash-medium",
-        defaultCooldownSec: 10,
-      },
-    ]);
-    expect(gwOnly.isPrivateGatewayOnly()).toBe(true);
+    const capturedRequests: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      capturedRequests.push({
+        url: String(url),
+        headers: (init?.headers || {}) as Record<string, string>,
+        body: JSON.parse(String(init?.body || "{}")),
+      });
+      return new Response(
+        JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion",
+          choices: [{ index: 0, message: { role: "assistant", content: "أهلاً بك يا هندسة!" } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const reply = await client.generateReply({
+        messages: [{ role: "user", content: "ازيك يا فتحي" }],
+        remoteJid: "201012345678@s.whatsapp.net",
+      });
+      expect(reply.provider).toBe("agy-api");
+      expect(reply.model).toBe("gemini-3.8-flash-medium");
+      expect(reply.text).toBe("أهلاً بك يا هندسة!");
+      expect(capturedRequests[0]?.url).toBe("https://agy.starbelt.com.eg/v1/chat/completions");
+      expect(capturedRequests[0]?.headers.Authorization).toBe("Bearer agy-test-secret");
+      expect(capturedRequests[0]?.headers["X-API-Key"]).toBe("agy-test-secret");
+      expect(capturedRequests[0]?.body.stream).toBe(false);
+      expect(capturedRequests[0]?.body.auto_approve).toBe(false);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
-  it("enforces owner-only WhatsApp guard when running on private 127.0.0.1 agy gateway", async () => {
+  it("allows both external customer WhatsApp messages and owner messages when using remote agy-api", async () => {
     const mockEvolution = {
       isConfigured: () => true,
       sendTyping: vi.fn().mockResolvedValue(undefined),
       fetchChatHistory: vi.fn().mockResolvedValue([]),
-      sendText: vi.fn().mockResolvedValue({ messageId: "GW-1" }),
+      sendText: vi.fn().mockResolvedValue({ messageId: "AGY-1" }),
     };
     const mockAiClient = {
       lastSuccess: null,
-      isPrivateGatewayOnly: () => true,
       generateReply: vi.fn().mockResolvedValue({
-        text: "تم يا شريف!",
-        provider: "gemini-gateway",
+        text: "أهلاً بحضرتك في ستار بيلت!",
+        provider: "agy-api",
         model: "gemini-3.8-flash-medium",
-        latencyMs: 500,
+        latencyMs: 900,
       }),
     };
     const store = new ChatContextStore();
@@ -446,8 +453,7 @@ describe("Fathy AI Full Chat Context & Orchestration", () => {
       aiClient: mockAiClient,
     });
 
-    // External sender (`fromMe: false`) MUST be blocked when only private agy gateway is configured
-    const blocked = await agent.handleWebhookPayload({
+    const customerRes = await agent.handleWebhookPayload({
       event: "messages.upsert",
       instance: "starbelt",
       data: {
@@ -456,12 +462,9 @@ describe("Fathy AI Full Chat Context & Orchestration", () => {
         message: { conversation: "يا فتحي ازيك" },
       },
     });
-    expect(blocked.results?.[0]?.skipped).toBe(true);
-    expect(blocked.results?.[0]?.reason).toBe("private_gateway_owner_only");
-    expect(mockAiClient.generateReply).not.toHaveBeenCalled();
+    expect(customerRes.results?.[0]?.replied).toBe(true);
 
-    // Owner (`fromMe: true`) IS allowed
-    const allowed = await agent.handleWebhookPayload({
+    const ownerRes = await agent.handleWebhookPayload({
       event: "messages.upsert",
       instance: "starbelt",
       data: {
@@ -470,8 +473,8 @@ describe("Fathy AI Full Chat Context & Orchestration", () => {
         message: { conversation: "يا فتحي لخصلي الكلام" },
       },
     });
-    expect(allowed.results?.[0]?.replied).toBe(true);
-    expect(mockAiClient.generateReply).toHaveBeenCalledTimes(1);
+    expect(ownerRes.results?.[0]?.replied).toBe(true);
+    expect(mockAiClient.generateReply).toHaveBeenCalledTimes(2);
   });
 });
 

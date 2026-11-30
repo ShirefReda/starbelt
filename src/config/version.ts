@@ -25,9 +25,26 @@ export interface AppVersion {
   changes: VersionChange[];
 }
 
-export const CURRENT_VERSION = "1.5.3";
+export const CURRENT_VERSION = "1.5.4";
 
 export const APP_VERSIONS: [AppVersion, ...AppVersion[]] = [
+  {
+    version: "1.5.4",
+    date: "30 نوفمبر 2026",
+    title: "تشغيل فتحي والذكاء الاصطناعي بالكامل عبر AGY-API السحابي الجديد",
+    summary:
+      "تم استبدال جميع مزودي الذكاء الاصطناعي القدامى (Groq و Gemini المباشر والبوابة المحلية) بالكامل بخادم AGY-API السحابي الخاص بستار بيلت (agy.starbelt.com.eg) لأداء موحّد وثابت في واتساب وصياغة عروض الأسعار.",
+    changes: [
+      {
+        category: "improvement",
+        text: "الاعتماد الكامل على AGY-API السحابي (https://agy.starbelt.com.eg/v1) في محادثات فتحي على واتساب ومساعد SmartCycle لإنشاء عروض الأسعار داخل التطبيق.",
+      },
+      {
+        category: "improvement",
+        text: "ترتيب تلقائي للنماذج (gemini-3.8-flash-medium ثم gemini-4-hydrogen-medium ثم gemini-3.8-flash-low ثم gpt-oss-120b-medium) مع إزالة مزودي الذكاء الاصطناعي القدامى وبوابة gemini-api المحلية.",
+      },
+    ],
+  },
   {
     version: "1.5.3",
     date: "30 نوفمبر 2026",

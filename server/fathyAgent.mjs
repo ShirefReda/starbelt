@@ -242,19 +242,6 @@ export class FathyAgent {
       return { skipped: true, reason: "buffered_sleeping" };
     }
 
-    // Hard Rule #3 (`agy-server-brief.md`): the private single-user `agy` gateway may ONLY serve
-    // the owner (`fromMe === true`). For other people / customers, use official GEMINI_API_KEY.
-    if (
-      typeof this.aiClient.isPrivateGatewayOnly === "function" &&
-      this.aiClient.isPrivateGatewayOnly() &&
-      !fromMe
-    ) {
-      console.warn(
-        `[Fathy] Skipped third-party WhatsApp trigger in ${remoteJid}: private 127.0.0.1 agy gateway is owner-only. Set GEMINI_API_KEY for customer chats.`,
-      );
-      return { skipped: true, reason: "private_gateway_owner_only" };
-    }
-
     this.stats.triggersHandled++;
     this.contextStore.activateSession(remoteJid, pushName || (fromMe ? "owner" : ""));
 
@@ -522,7 +509,7 @@ export class FathyAgent {
       participant: "",
       pushName: "فتحي",
       timestamp: Math.floor(Date.now() / 1000),
-      // Store compact 1-line summary in context buffer (saves Groq tokens & prevents LLM mimicking old cards)
+      // Store compact 1-line summary in context buffer (saves tokens & prevents LLM mimicking old cards)
       text: `[أرسل فتحي ملف PDF: ${docPayload.fileName}]`,
       quotedText: "",
       quotedIsFathy: false,

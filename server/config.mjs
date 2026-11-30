@@ -43,50 +43,31 @@ function splitCsv(raw) {
     .filter(Boolean);
 }
 
-const DEFAULT_GROQ_MODELS = [
-  "qwen/qwen3.8-27b",
-  "openai/gpt-oss-120b",
-  "openai/gpt-oss-20b",
+const DEFAULT_AGY_MODELS = [
+  "gemini-3.8-flash-medium",
+  "gemini-4-hydrogen-medium",
+  "gemini-3.8-flash-low",
+  "gpt-oss-120b-medium",
 ];
-const DEFAULT_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
-const DEFAULT_GATEWAY_MODEL = "gemini-3.8-flash-medium";
 
 /**
- * Normalize Groq base URL so `https://api.groq.com`, `https://api.groq.com/openai`,
- * and `https://api.groq.com/openai/v1` all resolve cleanly to `https://api.groq.com/openai/v1`.
+ * Normalize `agy-api` base URL so `https://agy.starbelt.com.eg`, `https://agy.starbelt.com.eg/`,
+ * and `https://agy.starbelt.com.eg/v1` all resolve cleanly to `https://agy.starbelt.com.eg/v1`.
  */
-export function normalizeGroqBaseUrl(rawUrl) {
-  const cleaned = String(rawUrl || "https://api.groq.com/openai/v1")
+export function normalizeAgyApiUrl(rawUrl) {
+  const cleaned = String(rawUrl || "https://agy.starbelt.com.eg")
     .trim()
     .replace(/\/+$/, "");
-  if (!cleaned) return "https://api.groq.com/openai/v1";
+  if (!cleaned) return "https://agy.starbelt.com.eg/v1";
   if (/\/v1$/i.test(cleaned)) return cleaned;
-  if (/\/openai$/i.test(cleaned)) return `${cleaned}/v1`;
-  return `${cleaned}/openai/v1`;
+  return `${cleaned}/v1`;
 }
 
 /**
- * Strictly verify that the private `agy` gateway URL is loopback-only
- * (`127.0.0.1`, `localhost`, or `[::1]`) per `agy-server-brief.md` Hard Rule #4.
- */
-export function isLoopbackGatewayUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") return false;
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Build the prioritized AI route list:
- * 1. VERY TOP: Groq (`GROQ_API_KEY`, default #1 model `qwen/qwen3.8-27b`, sub-second inference)
- * 2. Official Google Gemini API (`GEMINI_API_KEY`) — optional fallback for cloud/multi-user
- * 3. Private single-user local `gemini-api/gateway.py` (`AGY_GATEWAY_URL` + `AGY_GATEWAY_TOKEN`),
- *    strictly loopback-only (`127.0.0.1`) for single-user personal operation.
+ * Build the prioritized AI route chain using the self-hosted `agy-api` service exclusively
+ * (`POST <AGY_API_URL>/v1/chat/completions` with `AGY_API_KEY`).
+ * All legacy AI providers (Groq, official Gemini API, Requesty, UnoRouter, Logfare, and local loopback gateway)
+ * have been replaced by `agy-api`.
  */
 export function buildProviderChain(env = process.env) {
   const chain = [];
@@ -100,61 +81,20 @@ export function buildProviderChain(env = process.env) {
     chain.push({ provider, baseUrl, apiKey, model, defaultCooldownSec });
   };
 
-  // 1. VERY TOP: Groq (`qwen/qwen3.8-27b` first, then `openai/gpt-oss-120b`, `openai/gpt-oss-20b`)
-  const groqKey = (env.GROQ_API_KEY || "").trim();
-  const groqUrl = normalizeGroqBaseUrl(env.GROQ_BASE_URL || "https://api.groq.com/openai/v1");
-  const groqModels =
-    splitCsv(env.GROQ_MODELS).length > 0 ? splitCsv(env.GROQ_MODELS) : DEFAULT_GROQ_MODELS;
-
-  if (groqKey) {
-    for (const model of groqModels) {
-      pushRoute("groq", groqUrl, groqKey, model, 20);
-    }
-  }
-
-  // 2. Official Google Gemini API (AI Studio / Vertex OpenAI-compatible endpoint)
-  const geminiKey = (env.GEMINI_API_KEY || env.GOOGLE_API_KEY || "").trim();
-  const geminiUrl = (
-    env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai"
-  )
-    .trim()
-    .replace(/\/+$/, "");
-  const geminiModels =
-    splitCsv(env.GEMINI_MODELS).length > 0 ? splitCsv(env.GEMINI_MODELS) : DEFAULT_GEMINI_MODELS;
-
-  if (geminiKey) {
-    for (const model of geminiModels) {
-      pushRoute("gemini", geminiUrl, geminiKey, model, 20);
-    }
-  }
-
-  // 3. Private local single-user Gemini gateway (`gemini-api/gateway.py` on 127.0.0.1)
-  const gatewayToken = (
-    env.AGY_GATEWAY_TOKEN ||
-    env.GEMINI_GATEWAY_TOKEN ||
-    env.GATEWAY_TOKEN ||
+  const agyApiKey = (
+    env.AGY_API_KEY ||
+    env.AGY_API_PASSWORD ||
     ""
   ).trim();
-  const gatewayUrl = (
-    env.AGY_GATEWAY_URL ||
-    env.GEMINI_GATEWAY_URL ||
-    (gatewayToken ? "http://127.0.0.1:8787" : "")
-  )
-    .trim()
-    .replace(/\/+$/, "");
-  const gatewayModel = (
-    env.AGY_GATEWAY_MODEL ||
-    env.AGY_MODEL ||
-    DEFAULT_GATEWAY_MODEL
-  ).trim();
+  const agyBaseUrl = normalizeAgyApiUrl(
+    env.AGY_API_URL || "https://agy.starbelt.com.eg",
+  );
+  const configuredModels = splitCsv(env.AGY_MODELS || env.AGY_MODEL);
+  const agyModels = configuredModels.length > 0 ? configuredModels : DEFAULT_AGY_MODELS;
 
-  if (gatewayToken && gatewayUrl) {
-    if (isLoopbackGatewayUrl(gatewayUrl)) {
-      pushRoute("gemini-gateway", gatewayUrl, gatewayToken, gatewayModel, 10);
-    } else {
-      console.warn(
-        `[Fathy] Ignoring non-loopback AGY_GATEWAY_URL ("${gatewayUrl}"). Private agy gateway must bind to 127.0.0.1 only; use GROQ_API_KEY or GEMINI_API_KEY for public/cloud deployments.`,
-      );
+  if (agyApiKey) {
+    for (const model of agyModels) {
+      pushRoute("agy-api", agyBaseUrl, agyApiKey, model, 15);
     }
   }
 
@@ -212,7 +152,7 @@ export function getConfig(env = process.env) {
     "sb_publishable_QRmU1-08UfRJaAbmiAXCgw_Xvwmd86K"
   ).trim();
 
-  // Speech-to-Text (ElevenLabs Scribe v3 primary + Groq Whisper automatic fallback)
+  // Speech-to-Text (ElevenLabs Scribe v3 bilingual Egyptian Arabic + English)
   const elevenLabsApiKey = (env.ELEVENLABS_API_KEY || env.XI_API_KEY || "").trim();
   const elevenLabsBaseUrl = (env.ELEVENLABS_BASE_URL || "https://api.elevenlabs.io")
     .trim()
@@ -220,8 +160,6 @@ export function getConfig(env = process.env) {
   const elevenLabsSttModel = (env.ELEVENLABS_STT_MODEL || "scribe_v3").trim();
   const elevenLabsUseKeyterms =
     (env.ELEVENLABS_USE_KEYTERMS || "true").toLowerCase() !== "false";
-  const groqApiKey = (env.GROQ_API_KEY || "").trim();
-  const groqBaseUrl = normalizeGroqBaseUrl(env.GROQ_BASE_URL || "https://api.groq.com/openai/v1");
   const transcribeAudio = (env.FATHY_TRANSCRIBE_AUDIO || "true").toLowerCase() !== "false";
   const maxAudioSeconds = Number.parseInt(env.FATHY_MAX_AUDIO_SECONDS || "180", 10) || 180;
 
@@ -246,8 +184,6 @@ export function getConfig(env = process.env) {
       elevenLabsBaseUrl,
       elevenLabsModel: elevenLabsSttModel,
       useKeyterms: elevenLabsUseKeyterms,
-      groqApiKey,
-      groqBaseUrl,
     },
     providers: buildProviderChain(env),
   };

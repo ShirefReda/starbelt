@@ -1,11 +1,8 @@
 /**
- * Gemini-Only AI Engine for Fathy AI + Star Belt SmartCycle.
+ * AGY-API Engine for Fathy AI + Star Belt SmartCycle.
  *
- * Supports:
- * 1. Official Google Gemini API (`provider: "gemini"`, via `GEMINI_API_KEY`) —
- *    recommended for Coolify / multi-user WhatsApp & web quotation drafts.
- * 2. Private local single-user `gemini-api/gateway.py` (`provider: "gemini-gateway"`,
- *    strictly `127.0.0.1` loopback-only via `AGY_GATEWAY_URL` + `AGY_GATEWAY_TOKEN`).
+ * Uses the self-hosted `agy-api` OpenAI-compatible service
+ * (`POST <AGY_API_URL>/v1/chat/completions`) exclusively with Bearer / X-API-Key authentication.
  */
 
 import { parseJsonObjectFromAi } from "./quotationTool.mjs";
@@ -103,29 +100,9 @@ export function cleanAssistantReply(raw) {
 }
 
 /**
- * Flatten an OpenAI-style messages array into a single clear prompt for `POST /v1/ask`
- * on the local private `gemini-api/gateway.py` server.
- */
-export function formatMessagesForGatewayPrompt(fullMessages) {
-  const parts = [];
-  for (const msg of fullMessages) {
-    if (!msg || !msg.content) continue;
-    if (msg.role === "system") {
-      parts.push(`[تعليمات النظام]\n${msg.content}`);
-    } else if (msg.role === "assistant") {
-      parts.push(`[رد فتحي السابق]\n${msg.content}`);
-    } else {
-      parts.push(`[المحادثة / الطلب]\n${msg.content}`);
-    }
-  }
-  return parts.join("\n\n---\n\n");
-}
-
-/**
- * Trim older conversation turns for providers with tight per-request ITPM limits
- * (e.g., Groq on_demand `qwen/qwen3.8-27b` = 7,000 ITPM, `gpt-oss-120b` = 8,000 TPM).
+ * Trim older conversation turns if a chat history exceeds `maxHistoryChars`.
  * Preserves the system prompt and the MOST RECENT messages in full so Fathy stays sharp
- * while avoiding HTTP 413 "Request too large" errors.
+ * while keeping prompts fast on `agy-api`.
  */
 export function fitMessagesToBudget(fullMessages, maxHistoryChars) {
   if (!Array.isArray(fullMessages) || fullMessages.length <= 2 || !maxHistoryChars) {
@@ -186,18 +163,6 @@ export class FathyAiClient {
     this.cooldowns.set(this.getRouteKey(route), Date.now() + sec * 1000);
   }
 
-  /**
-   * True when the ONLY configured backend is the private single-user `gemini-gateway`
-   * (used by FathyAgent to enforce owner-only WhatsApp access per `agy-server-brief.md` Hard Rule #3).
-   */
-  isPrivateGatewayOnly() {
-    return (
-      Array.isArray(this.providers) &&
-      this.providers.length > 0 &&
-      this.providers.every((p) => p.provider === "gemini-gateway")
-    );
-  }
-
   buildSystemPrompt({ isGroup, remoteJid, quotationsSummary }) {
     const cairoNow = new Intl.DateTimeFormat("ar-EG", {
       timeZone: "Africa/Cairo",
@@ -212,10 +177,9 @@ export class FathyAiClient {
     ];
 
     if (quotationsSummary) {
-      // Keep quotations summary compact (~1400 chars max) so Groq ITPM budgets stay roomy
       const compactSummary =
-        quotationsSummary.length > 1400
-          ? `${quotationsSummary.slice(0, 1400)}\n...`
+        quotationsSummary.length > 2400
+          ? `${quotationsSummary.slice(0, 2400)}\n...`
           : quotationsSummary;
       parts.push(
         `\nأحدث عروض الأسعار المسجلة في نظام ستار بيلت (Supabase) — استخدمها فقط لو كان السؤال متعلقاً بعرض سعر أو عميل:\n${compactSummary}`,
@@ -226,50 +190,34 @@ export class FathyAiClient {
   }
 
   /**
-   * Call either Groq / official Gemini API or the private local gateway (`gemini-gateway`).
+   * Call a model route on the self-hosted `agy-api` OpenAI-compatible server
+   * (`POST <baseUrl>/chat/completions`).
    */
-  async callSingleRoute(route, fullMessages, { temperature = 0.55 } = {}) {
+  async callSingleRoute(route, fullMessages) {
     const controller = new AbortController();
-    const isGateway = route.provider === "gemini-gateway";
-    const isGroq = route.provider === "groq";
-    const timeoutMs = isGateway ? 115_000 : 25_000;
+    const timeoutMs = 75_000;
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const startedAt = Date.now();
 
-    // Groq on_demand has 7k-8k ITPM limits; keep history compact (~4500 chars ≈ ~2200 Arabic tokens + system ≈ ~4200 tokens total)
-    const effectiveMessages = isGroq ? fitMessagesToBudget(fullMessages, 4500) : fullMessages;
+    const effectiveMessages = fitMessagesToBudget(fullMessages, 28_000);
 
     try {
-      let res;
-      if (isGateway) {
-        const prompt = formatMessagesForGatewayPrompt(effectiveMessages);
-        res = await fetch(`${route.baseUrl}/v1/ask`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            Authorization: `Bearer ${route.apiKey}`,
-          },
-          body: JSON.stringify({ prompt, model: route.model }),
-          signal: controller.signal,
-        });
-      } else {
-        res = await fetch(`${route.baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            Authorization: `Bearer ${route.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: route.model,
-            messages: effectiveMessages,
-            temperature,
-            max_tokens: isGroq ? 1400 : 2048,
-          }),
-          signal: controller.signal,
-        });
-      }
+      const res = await fetch(`${route.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${route.apiKey}`,
+          "X-API-Key": route.apiKey,
+        },
+        body: JSON.stringify({
+          model: route.model,
+          messages: effectiveMessages,
+          stream: false,
+          auto_approve: false,
+        }),
+        signal: controller.signal,
+      });
 
       clearTimeout(timeout);
 
@@ -284,7 +232,6 @@ export class FathyAiClient {
               : route.defaultCooldownSec,
           );
         } else if (res.status === 413) {
-          // Do not put route in long cooldown on 413 payload size; brief 5s pause only
           this.setCooldown(route, 5);
         } else if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
           this.setCooldown(route, 120);
@@ -293,7 +240,7 @@ export class FathyAiClient {
       }
 
       const data = await res.json();
-      const rawContent = isGateway ? data?.text : data?.choices?.[0]?.message?.content;
+      const rawContent = data?.choices?.[0]?.message?.content;
       const cleaned = cleanAssistantReply(rawContent);
 
       const hasMeaningfulText = /[a-zA-Z0-9\u0600-\u06FF]/.test(cleaned);
@@ -328,10 +275,10 @@ export class FathyAiClient {
     }
   }
 
-  async runWithRoutes(fullMessages, { temperature = 0.55, validate = null } = {}) {
+  async runWithRoutes(fullMessages, { validate = null } = {}) {
     if (!this.providers || this.providers.length === 0) {
       throw new Error(
-        "No AI backend configured. Set GROQ_API_KEY (recommended, qwen/qwen3.8-27b on top) or GEMINI_API_KEY.",
+        "No AI backend configured. Set AGY_API_KEY (and optional AGY_API_URL, default https://agy.starbelt.com.eg).",
       );
     }
 
@@ -349,7 +296,7 @@ export class FathyAiClient {
     const errors = [];
     for (const route of ordered) {
       try {
-        const res = await this.callSingleRoute(route, fullMessages, { temperature });
+        const res = await this.callSingleRoute(route, fullMessages);
         if (validate) {
           const validated = validate(res);
           return { ...res, ...validated };
@@ -357,12 +304,12 @@ export class FathyAiClient {
         return res;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.warn(`[Fathy Gemini] Fallback from ${route.provider}/${route.model}: ${msg}`);
+        console.warn(`[Fathy AGY-API] Fallback from ${route.provider}/${route.model}: ${msg}`);
         errors.push(msg);
       }
     }
 
-    throw new Error(`Gemini request failed: ${errors.slice(0, 4).join(" | ")}`);
+    throw new Error(`AGY-API request failed: ${errors.slice(0, 4).join(" | ")}`);
   }
 
   async generateReply({ messages, isGroup = false, remoteJid = "", quotationsSummary = "" }) {
