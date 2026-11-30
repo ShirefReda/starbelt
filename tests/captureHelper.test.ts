@@ -93,4 +93,29 @@ describe("Capture Helper & Mobile Logo Reliability", () => {
     const notePrint = clonedDoc.querySelector(".note-editor__print");
     expect(notePrint?.textContent).toBe("التوريد خلال 10 أيام والضمان 6 شهور");
   });
+
+  it("unwraps item-bidi-token spans into Unicode LRI/PDI isolates to keep Arabic connected in html2canvas", () => {
+    const liveDoc = document.implementation.createHTMLDocument("live");
+    const container = liveDoc.createElement("div");
+    container.innerHTML = `
+      <div class="cell-item">
+        <div class="cell-print">
+          <div class="item-formatted-text">
+            <span class="item-line"><span>سير اخضر محبب عرض </span><bdi class="item-bidi-token" dir="ltr">70</bdi><span> سم</span></span>
+          </div>
+        </div>
+      </div>
+    `;
+    liveDoc.body.appendChild(container);
+
+    const clonedDoc = document.implementation.createHTMLDocument("cloned");
+    clonedDoc.body.appendChild(container.cloneNode(true));
+
+    prepareClonedDocForCapture(clonedDoc, container, null);
+
+    expect(clonedDoc.querySelectorAll("bdi.item-bidi-token").length).toBe(0);
+    const line = clonedDoc.querySelector(".item-line")!;
+    expect(line.childNodes.length).toBe(1);
+    expect(line.textContent).toContain("سير اخضر محبب عرض \u206670\u2069 سم");
+  });
 });

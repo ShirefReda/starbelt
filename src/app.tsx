@@ -132,14 +132,14 @@ export function App() {
   // ---- PDF / print --------------------------------------------------------
   const runExport = useCallback(
     async (raster: boolean) => {
-      const current = store.get().quotation;
+      const { quotation: current, company } = store.get();
       if (current.client?.trim()) {
         repo.saveQuotation(current);
         void saveQuotationToSupabase(current);
       }
       setPdfBusy(true);
       try {
-        await exportPdf(
+        const usedServerPdf = await exportPdf(
           current,
           {
             onStart: () => setPdfBusy(true),
@@ -150,8 +150,15 @@ export function App() {
             },
           },
           raster,
+          company,
         );
-        if (!raster) pushToast(S.toasts.printInstructions);
+        if (!raster) {
+          pushToast(
+            usedServerPdf
+              ? "تم تحميل عرض السعر كملف PDF فائق الجودة 📄"
+              : S.toasts.printInstructions,
+          );
+        }
       } catch {
         setPdfBusy(false);
       }
@@ -349,6 +356,7 @@ export function App() {
       {showWhatsapp && (
         <WhatsappDialog
           quotation={state.quotation}
+          company={state.company}
           onClose={() => setShowWhatsapp(false)}
           onToast={pushToast}
         />

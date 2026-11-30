@@ -25,6 +25,13 @@ function cloneQuotation(q: Quotation): Quotation {
 }
 
 function initialCompany() {
+  if (typeof window !== "undefined") {
+    const injectedCompany = (window as unknown as { __FATHY_PRINT_COMPANY__?: Record<string, unknown> })
+      .__FATHY_PRINT_COMPANY__;
+    if (injectedCompany && typeof injectedCompany === "object") {
+      return mergeCompany(injectedCompany);
+    }
+  }
   return mergeCompany(repo.getCompanyOverrides());
 }
 

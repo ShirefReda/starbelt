@@ -331,7 +331,9 @@ export function createAppServer(customEnv = process.env) {
           body.quotation && typeof body.quotation === "object"
             ? { quotation: body.quotation }
             : buildQuotationFromDraft(body);
-        const pdf = await pdfGenerator.renderQuotationToPdf(quotation);
+        const company =
+          body.company && typeof body.company === "object" ? body.company : null;
+        const pdf = await pdfGenerator.renderQuotationToPdf(quotation, company);
         res.writeHead(200, {
           "Content-Type": "application/pdf",
           "Content-Disposition": `inline; filename="starbelt-quotation.pdf"; filename*=UTF-8''${encodeURIComponent(pdf.fileName)}`,
@@ -407,11 +409,14 @@ export function createAppServer(customEnv = process.env) {
         remoteAddr === "127.0.0.1" ||
         remoteAddr === "::1" ||
         remoteAddr === "::ffff:127.0.0.1";
-      const renderQuotation = isLoopback ? pdfGenerator.getRenderToken(renderToken) : null;
+      const renderPayload = isLoopback ? pdfGenerator.getRenderPayload(renderToken) : null;
       const indexPath = path.join(DIST_DIR, "index.html");
-      if (renderQuotation && fs.existsSync(indexPath)) {
+      if (renderPayload?.quotation && fs.existsSync(indexPath)) {
         const html = fs.readFileSync(indexPath, "utf8");
-        const injectScript = `<script>window.__FATHY_PRINT_QUOTATION__=${escapeJsonForScript(renderQuotation)};</script>`;
+        const companyPart = renderPayload.company
+          ? `window.__FATHY_PRINT_COMPANY__=${escapeJsonForScript(renderPayload.company)};`
+          : "";
+        const injectScript = `<script>window.__FATHY_PRINT_QUOTATION__=${escapeJsonForScript(renderPayload.quotation)};${companyPart}</script>`;
         const injected = html.includes("</head>")
           ? html.replace("</head>", `${injectScript}</head>`)
           : `${injectScript}${html}`;

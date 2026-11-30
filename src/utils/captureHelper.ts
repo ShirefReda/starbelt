@@ -80,6 +80,28 @@ export async function getReliableLogo(logoUrl?: string): Promise<HTMLImageElemen
 }
 
 /**
+ * Force-load all Arabic font weights (including Tajawal 400/500 used in .cell-item and Amiri)
+ * before html2canvas captures the DOM — prevents iOS Safari from falling back to system
+ * Geeza Pro on lighter weights when `unicode-range` subsetting defers downloading.
+ */
+export async function ensureExportFontsReady(): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return;
+  try {
+    await Promise.allSettled([
+      document.fonts.load('400 25px "Tajawal"', "سير أخضر محبب عرض سم متر"),
+      document.fonts.load('500 25px "Tajawal"', "سير أخضر محبب عرض سم متر"),
+      document.fonts.load('700 22px "Tajawal"', "شركة ستار بيلت 0123456789"),
+      document.fonts.load('800 22px "Tajawal"', "الإجمالي يعتمد شركة"),
+      document.fonts.load('900 36px "Tajawal"', "بيان سعر شركة ستار بيلت"),
+      document.fonts.load('700 26px "Amiri"', "ولكم جزيل الشكر"),
+    ]);
+    await document.fonts.ready;
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
  * Wait for all images in the element to be loaded and decoded.
  */
 export async function ensureSheetImagesReady(rootEl: HTMLElement): Promise<void> {
@@ -205,6 +227,26 @@ export function prepareClonedDocForCapture(
     } catch {
       /* ignore */
     }
+  }
+
+  // Unwrap inline-block <bdi class="item-bidi-token"> inside the cloned html2canvas DOM
+  // using Unicode LRI/PDI isolates so Arabic runs merge into single continuous text nodes
+  // (prevents html2canvas / mobile Safari from slicing ligatures into disconnected letters).
+  for (const bdi of Array.from(clonedDoc.querySelectorAll<HTMLElement>("bdi.item-bidi-token"))) {
+    const raw = bdi.textContent || "";
+    const isolated = clonedDoc.createTextNode(`\u2066${raw}\u2069`);
+    bdi.parentNode?.replaceChild(isolated, bdi);
+  }
+  for (const line of Array.from(clonedDoc.querySelectorAll<HTMLElement>(".item-formatted-text .item-line"))) {
+    // Only unwrap plain inline wrappers (never <strong> or sized spans)
+    for (const span of Array.from(line.children)) {
+      if (span.tagName === "SPAN" && !span.className) {
+        const frag = clonedDoc.createDocumentFragment();
+        while (span.firstChild) frag.appendChild(span.firstChild);
+        span.parentNode?.replaceChild(frag, span);
+      }
+    }
+    line.normalize();
   }
 
   // Normalize typography & spacing in printable text elements so html2canvas avoids

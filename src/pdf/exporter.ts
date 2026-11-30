@@ -26,13 +26,20 @@
  * unattended one-click vector PDF with the same iframe document.
  */
 
+import type { CompanyConfig } from "../config/company";
 import type { Quotation } from "../state/quotation";
 import { quotationFileName } from "../state/actions";
 import {
+  ensureExportFontsReady,
   ensureSheetImagesReady,
   getReliableLogo,
   prepareClonedDocForCapture,
 } from "../utils/captureHelper";
+import {
+  downloadPdfBlob,
+  isMobileOrStandaloneDevice,
+  renderServerVectorPdf,
+} from "./serverPdf";
 
 export interface ExportCallbacks {
   onStart: () => void;
@@ -300,16 +307,9 @@ export async function exportPdfViaRaster(
     body.classList.remove("is-editing");
     body.classList.add("is-exporting");
 
-    if (document.fonts?.ready) {
-      try {
-        await document.fonts.ready;
-      } catch {
-        /* ignore */
-      }
-    }
-
     const sheetRoot = document.querySelector<HTMLElement>(".sheet") || document.body;
-    const [, backupLogo] = await Promise.all([
+    const [, , backupLogo] = await Promise.all([
+      ensureExportFontsReady(),
       ensureSheetImagesReady(sheetRoot),
       getReliableLogo(),
     ]);
@@ -367,17 +367,60 @@ export async function exportPdfViaRaster(
   }
 }
 
-/** Decide which pipeline to run; print is primary, raster is explicit fallback. */
+export async function exportPdfViaServer(
+  quotation: Quotation,
+  callbacks: ExportCallbacks,
+  company?: CompanyConfig,
+): Promise<void> {
+  callbacks.onStart();
+  try {
+    const blob = await renderServerVectorPdf(quotation, company);
+    const fileName = safeFileName(quotationFileName(quotation));
+    downloadPdfBlob(blob, fileName);
+    callbacks.onDone();
+  } catch (err) {
+    callbacks.onDone();
+    throw err;
+  }
+}
+
+/**
+ * Decide which pipeline to run:
+ * - Mobile (iPhone/iPad/Android) & standalone PWAs: server Chromium vector PDF first
+ *   (produces exact vector Arabic PDF identical to PC; falls back to print -> raster offline).
+ * - Desktop PC: native hidden-iframe print first; if blocked/unavailable, try server
+ *   Chromium vector PDF before ever falling back to raster.
+ */
 export async function exportPdf(
   quotation: Quotation,
   callbacks: ExportCallbacks,
   preferRaster = false,
-): Promise<void> {
-  if (preferRaster) return exportPdfViaRaster(quotation, callbacks);
-  // Try hidden-iframe print; if it fails (sandboxed, blocked), fall back to raster.
+  company?: CompanyConfig,
+): Promise<boolean> {
+  if (preferRaster) {
+    await exportPdfViaRaster(quotation, callbacks);
+    return false;
+  }
+
+  if (isMobileOrStandaloneDevice()) {
+    try {
+      await exportPdfViaServer(quotation, callbacks, company);
+      return true;
+    } catch {
+      // Offline / server unavailable -> try native print -> raster fallback
+    }
+  }
+
   try {
     await exportPdfViaPrint(quotation, callbacks);
+    return false;
   } catch {
-    await exportPdfViaRaster(quotation, callbacks);
+    try {
+      await exportPdfViaServer(quotation, callbacks, company);
+      return true;
+    } catch {
+      await exportPdfViaRaster(quotation, callbacks);
+      return false;
+    }
   }
 }

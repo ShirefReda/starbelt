@@ -77,7 +77,7 @@ export class QuotationPdfGenerator {
   constructor({ getPort, env = process.env } = {}) {
     this.getPort = typeof getPort === "function" ? getPort : () => 8000;
     this.chromiumPath = findChromiumBinary(env);
-    /** @type {Map<string, { quotation: any, expiresAt: number }>} */
+    /** @type {Map<string, { quotation: any, company: any, expiresAt: number }>} */
     this.renderTokens = new Map();
     /** Serialize headless Chromium runs to keep memory low in small Coolify containers */
     this.renderQueue = Promise.resolve();
@@ -89,14 +89,14 @@ export class QuotationPdfGenerator {
     return Boolean(this.chromiumPath);
   }
 
-  registerRenderToken(quotation, ttlMs = 60_000) {
+  registerRenderToken(quotation, ttlMs = 60_000, company = null) {
     this.pruneExpiredTokens();
     const token = crypto.randomBytes(16).toString("hex");
-    this.renderTokens.set(token, { quotation, expiresAt: Date.now() + ttlMs });
+    this.renderTokens.set(token, { quotation, company, expiresAt: Date.now() + ttlMs });
     return token;
   }
 
-  getRenderToken(token) {
+  getRenderPayload(token) {
     if (!token) return null;
     const entry = this.renderTokens.get(token);
     if (!entry) return null;
@@ -104,7 +104,11 @@ export class QuotationPdfGenerator {
       this.renderTokens.delete(token);
       return null;
     }
-    return entry.quotation;
+    return { quotation: entry.quotation, company: entry.company || null };
+  }
+
+  getRenderToken(token) {
+    return this.getRenderPayload(token)?.quotation || null;
   }
 
   deleteRenderToken(token) {
@@ -123,15 +127,15 @@ export class QuotationPdfGenerator {
   /**
    * Render a Star Belt Quotation to a crisp vector A4 PDF buffer using headless Chromium.
    */
-  renderQuotationToPdf(quotation) {
+  renderQuotationToPdf(quotation, company = null) {
     const run = this.renderQueue
       .catch(() => {})
-      .then(() => this._renderOnce(quotation));
+      .then(() => this._renderOnce(quotation, company));
     this.renderQueue = run.catch(() => {});
     return run;
   }
 
-  async _renderOnce(quotation) {
+  async _renderOnce(quotation, company = null) {
     if (!this.isAvailable()) {
       throw new Error("Chromium binary not found on server (install chromium or set CHROMIUM_PATH)");
     }
@@ -141,7 +145,7 @@ export class QuotationPdfGenerator {
       throw new Error("Server port unavailable for PDF rendering");
     }
 
-    const token = this.registerRenderToken(quotation, 60_000);
+    const token = this.registerRenderToken(quotation, 60_000, company);
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "starbelt-pdf-"));
     const outPdfPath = path.join(tmpDir, "quotation.pdf");
     const targetUrl = `http://127.0.0.1:${port}/?renderToken=${encodeURIComponent(token)}`;

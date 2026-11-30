@@ -439,14 +439,15 @@ body.is-editing .date-line__input:focus {
 .cell-item .cell-print {
   width: 100%;
   min-height: 8mm;
-  font-family: inherit;
+  font-family: "Tajawal", "Segoe UI", Tahoma, sans-serif;
   font-size: 25px;
-  font-weight: 400;
+  font-weight: 500;
   color: #000;
   padding: 1.2mm 0;
   line-height: 1.55;
-  letter-spacing: normal !important;
-  word-spacing: normal !important;
+  letter-spacing: 0 !important;
+  word-spacing: 0 !important;
+  font-feature-settings: "liga" 1, "calt" 1;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: normal;
@@ -1141,11 +1142,12 @@ body.is-exporting .approval-line__input {
   display: flex;
   align-items: center;
   gap: 4mm;
-  justify-content: flex-start;
+  justify-content: flex-end;
   text-align: left;
-  direction: ltr;
-  margin-inline-end: auto;
-  align-self: flex-start;
+  direction: rtl;
+  margin-inline-start: auto;
+  margin-inline-end: 0;
+  align-self: flex-end;
 }
 
 .approval-line__left {

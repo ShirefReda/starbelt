@@ -33,18 +33,19 @@ import {
   sendQuotationMedia,
   type EvolutionConfig,
 } from "../services/evolution";
-import type { Quotation } from "../state/quotation";
+import type { AppState, Quotation } from "../state/quotation";
 import { S } from "../i18n/strings";
 
 interface WhatsappDialogProps {
   quotation: Quotation;
+  company?: AppState["company"];
   onClose: () => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
 type Step = "render" | "done";
 
-export function WhatsappDialog({ quotation, onClose, onToast }: WhatsappDialogProps) {
+export function WhatsappDialog({ quotation, company, onClose, onToast }: WhatsappDialogProps) {
   const [contacts, setContacts] = useState<ContactItem[]>(() => loadContacts());
   const [selected, setSelected] = useState<Set<string>>(() => new Set<string>());
   const [mediaKind, setMediaKind] = useState<QuoteMediaKind>(() => {
@@ -299,10 +300,10 @@ export function WhatsappDialog({ quotation, onClose, onToast }: WhatsappDialogPr
     const nextErrors: Record<string, string> = {};
     const nextSuccess: string[] = [];
 
-    // Render media ONCE for all selected recipients
+    // Render media ONCE for all selected recipients (vector PDF via server when online)
     let rendered: RenderedQuoteMedia;
     try {
-      rendered = await renderQuoteMedia(sheetEl, quotation.client, mediaKind);
+      rendered = await renderQuoteMedia(sheetEl, quotation.client, mediaKind, quotation, company);
     } catch {
       setBusy(false);
       onToast("تعذر إنشاء ملف العرض للتصدير", true);

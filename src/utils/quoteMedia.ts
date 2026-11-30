@@ -4,8 +4,12 @@
  * WhatsApp media matches exactly what the user sees.
  */
 
+import type { CompanyConfig } from "../config/company";
+import type { Quotation } from "../state/quotation";
+import { renderServerVectorPdf } from "../pdf/serverPdf";
 import { fileNameForQuote as pngFileName } from "./whatsapp";
 import {
+  ensureExportFontsReady,
   ensureSheetImagesReady,
   getReliableLogo,
   prepareClonedDocForCapture,
@@ -39,16 +43,9 @@ async function withExportMode<T>(
   const prevTransform = scaleEl?.style.transform ?? "";
   if (scaleEl) scaleEl.style.transform = "none";
 
-  if (document.fonts?.ready) {
-    try {
-      await document.fonts.ready;
-    } catch {
-      /* ignore */
-    }
-  }
-
-  // Ensure DOM images are loaded & decoded, and have backup logo decoded in memory
-  const [, backupLogo] = await Promise.all([
+  // Preload all Arabic font weights (including Tajawal 400/500 for .cell-item) + decode logos
+  const [, , backupLogo] = await Promise.all([
+    ensureExportFontsReady(),
     ensureSheetImagesReady(sheetEl),
     getReliableLogo(),
   ]);
@@ -114,7 +111,21 @@ export async function renderSheetAsPngBlob(sheetEl: HTMLElement): Promise<Blob> 
   });
 }
 
-export async function renderSheetAsPdfBlob(sheetEl: HTMLElement): Promise<Blob> {
+export async function renderSheetAsPdfBlob(
+  sheetEl: HTMLElement,
+  quotation?: Quotation,
+  company?: CompanyConfig,
+): Promise<Blob> {
+  // Primary: server-side headless Chromium vector A4 PDF (works identically on iPhone, Android, and PC
+  // with crisp Tajawal/Amiri Arabic shaping and zero html2canvas fragmentation).
+  if (quotation) {
+    try {
+      return await renderServerVectorPdf(quotation, company);
+    } catch {
+      // Offline or server unavailable -> fall back gracefully to client capture
+    }
+  }
+
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import("html2canvas"),
     import("jspdf"),
@@ -153,9 +164,11 @@ export async function renderQuoteMedia(
   sheetEl: HTMLElement,
   client: string,
   kind: QuoteMediaKind,
+  quotation?: Quotation,
+  company?: CompanyConfig,
 ): Promise<RenderedQuoteMedia> {
   if (kind === "pdf") {
-    const blob = await renderSheetAsPdfBlob(sheetEl);
+    const blob = await renderSheetAsPdfBlob(sheetEl, quotation, company);
     return { blob, fileName: mediaFileName(client, "pdf"), mimetype: "application/pdf" };
   }
   const blob = await renderSheetAsPngBlob(sheetEl);
