@@ -134,7 +134,7 @@ export function Sheet({ state, zoom }: SheetProps) {
 
   const pages = useMemo(() => buildPages(quotation, breaks), [quotation, breaks]);
   const pageCount = Math.max(1, pages.length);
-  const currentDate = quotation.date || displayDate(new Date(quotation.createdAt || Date.now()));
+  const currentDate = quotation.date?.trim() ? quotation.date : displayDate(new Date());
 
   return (
     <>
@@ -300,7 +300,8 @@ function SheetPage({
   const options = quotation.options;
   const isFirst = pageIndex === 0;
   const { items, startIndex, showTail } = page;
-  const currentDate = quotation.date || displayDate(new Date(quotation.createdAt || Date.now()));
+  const inputDate = quotation.date ?? displayDate(new Date());
+  const currentDate = quotation.date?.trim() ? quotation.date : displayDate(new Date());
 
   return (
     <div class="sheet-page" data-page={pageIndex}>
@@ -425,10 +426,13 @@ function SheetPage({
                   <input
                     class="date-line__input"
                     type="text"
-                    value={currentDate}
+                    value={inputDate}
                     placeholder={S.sheet.datePlaceholder}
                     aria-label={S.sheet.datePlaceholder}
                     onInput={(e) => actions.setDate((e.currentTarget as HTMLInputElement).value)}
+                    onBlur={() => {
+                      if (!quotation.date?.trim()) actions.syncTodayDate(true);
+                    }}
                   />
                 </span>
                 {/* Print: static bidi-isolated text */}

@@ -5,6 +5,7 @@ import { companyDefaults } from "../config/company";
 import { diffCompany } from "../config/companyMerge";
 import { CURRENT_VERSION } from "../config/version";
 import { repo, actions } from "../state/actions";
+import { localISODate } from "../utils/id";
 import { IconClose, IconSparkle } from "./icons";
 
 interface FathyHealthData {
@@ -14,6 +15,13 @@ interface FathyHealthData {
     configured: boolean;
     instance: string;
     webhookUrl: string;
+    connectionState?: {
+      instance?: {
+        instanceName?: string;
+        state?: string;
+      };
+    };
+    connectionError?: string;
   };
   ai?: {
     configuredRoutes: number;
@@ -56,7 +64,7 @@ export function SettingsDialog({
 
   useEffect(() => {
     let active = true;
-    fetch("/api/fathy/health")
+    fetch("/api/fathy/health?checkEvolution=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (active && data && data.ok) setFathyHealth(data as FathyHealthData);
@@ -121,7 +129,7 @@ export function SettingsDialog({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `بيان سعر - ${q.client || "مسودة"} - ${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `بيان سعر - ${q.client || "مسودة"} - ${localISODate()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -534,15 +542,25 @@ export function SettingsDialog({
             <div class="settings-version-box" style={{ flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "13px" }}>
                 <div style={{ fontWeight: 700, color: "var(--navy)" }}>
-                  {fathyHealth
-                    ? fathyHealth.evolution?.configured && (fathyHealth.ai?.configuredRoutes ?? 0) > 0
-                      ? "🟢 متصل وجاهز — نادي (فتحي / فتحى / Fathy) في أي محادثة"
-                      : "🟡 الخادم يعمل — يرجى التأكد من مفاتيح البيئة في Coolify"
-                    : "⚪ متاح عند التشغيل عبر خادم Coolify"}
+                  {(() => {
+                    if (!fathyHealth) return "⚪ متاح عند التشغيل عبر خادم Coolify";
+                    if (!fathyHealth.evolution?.configured || (fathyHealth.ai?.configuredRoutes ?? 0) <= 0) {
+                      return "🟡 الخادم يعمل — يرجى التأكد من مفاتيح البيئة في Coolify";
+                    }
+                    const waState = fathyHealth.evolution?.connectionState?.instance?.state;
+                    if (fathyHealth.evolution?.connectionError) {
+                      return `🔴 تعذر الاتصال بـ Evolution API (${fathyHealth.evolution.connectionError})`;
+                    }
+                    if (waState && waState !== "open") {
+                      return `🔴 واتساب غير متصل (${waState}) — يرجى إعادة ربط/تشغيل الجلسة في wa.starbelt.com.eg`;
+                    }
+                    return "🟢 متصل وجاهز — نادي (فتحي / فتحى / Fathy) في أي محادثة";
+                  })()}
                 </div>
                 {fathyHealth && (
                   <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                    النماذج المتاحة: {fathyHealth.ai?.configuredRoutes ?? 0} | محادثات نشطة:{" "}
+                    حالة واتساب: {fathyHealth.evolution?.connectionState?.instance?.state || "غير معروف"} | النماذج المتاحة:{" "}
+                    {fathyHealth.ai?.configuredRoutes ?? 0} | محادثات نشطة:{" "}
                     {fathyHealth.context?.activeSessions ?? 0} | ردود مرسلة:{" "}
                     {fathyHealth.stats?.repliesSent ?? 0}
                   </div>

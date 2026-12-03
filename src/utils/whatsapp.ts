@@ -7,6 +7,8 @@
  * number normalization so existing imports stay valid.
  */
 
+import { localISODate } from "./id";
+
 export function normalizeEgyptianNumber(raw: string): string {
   let v = String(raw ?? "").trim();
   v = v.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
@@ -74,6 +76,6 @@ export function formatPhoneForDisplay(raw: string, normalized: string): string {
 
 export function fileNameForQuote(client: string): string {
   const safe = client.trim().replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localISODate();
   return safe ? `عرض سعر - ${safe} - ${date}.png` : `عرض سعر - ${date}.png`;
 }

@@ -7,6 +7,7 @@
 import type { CompanyConfig } from "../config/company";
 import type { Quotation } from "../state/quotation";
 import { renderServerVectorPdf } from "../pdf/serverPdf";
+import { localISODate } from "./id";
 import { fileNameForQuote as pngFileName } from "./whatsapp";
 import {
   ensureExportFontsReady,
@@ -24,7 +25,7 @@ export interface RenderedQuoteMedia {
 }
 
 export function mediaFileName(client: string, kind: QuoteMediaKind): string {
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localISODate();
   const safe = client.trim().replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
   const ext = kind === "pdf" ? "pdf" : "png";
   return safe ? `عرض سعر - ${safe} - ${date}.${ext}` : `عرض سعر - ${date}.${ext}`;

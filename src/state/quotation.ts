@@ -54,6 +54,8 @@ export interface Quotation {
   createdAt: string; // ISO date-time
   updatedAt: string; // ISO date-time
   date?: string; // formatted date string (DD/MM/YYYY)
+  /** True when the user explicitly entered a custom date; false/unset auto-syncs to today. */
+  dateManual?: boolean;
   client: string;
   attention?: string;
   items: QuoteItem[];
@@ -93,6 +95,7 @@ export const emptyQuotation = (): Quotation => ({
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
   date: displayDate(new Date()),
+  dateManual: false,
   client: "",
   items: [],
   notes: [],
@@ -132,7 +135,13 @@ export function migrateQuotation(raw: unknown): Quotation | null {
     number: typeof r.number === "string" ? r.number : "",
     createdAt: typeof r.createdAt === "string" ? r.createdAt : base.createdAt,
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : base.updatedAt,
-    date: typeof r.date === "string" ? r.date : (r.createdAt ? displayDate(new Date(r.createdAt)) : base.date),
+    date:
+      typeof r.date === "string" && r.date.trim()
+        ? r.date
+        : r.createdAt
+          ? safeDisplayDate(r.createdAt) ?? base.date
+          : base.date,
+    dateManual: typeof r.dateManual === "boolean" ? r.dateManual : undefined,
     client: typeof r.client === "string" ? r.client : "",
     attention: typeof r.attention === "string" ? r.attention : undefined,
     items: Array.isArray(r.items) ? r.items.filter(isQuoteItem) : [],
@@ -141,6 +150,53 @@ export function migrateQuotation(raw: unknown): Quotation | null {
     thankYou: typeof r.thankYou === "string" ? r.thankYou : "",
     options,
     schemaVersion: SCHEMA_VERSION,
+  };
+}
+
+/** Returns true when a quotation has no client, attention, or item content. */
+export function isBlankQuotation(q: Quotation): boolean {
+  if (q.client.trim() || (q.attention && q.attention.trim())) return false;
+  return q.items.every((it) => !it.name.trim());
+}
+
+/** Safely formats an ISO timestamp as DD/MM/YYYY in local time, or null if invalid. */
+function safeDisplayDate(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return displayDate(d);
+}
+
+/**
+ * Determines whether a quotation's date should automatically track today's date.
+ * - Explicit manual overrides (`dateManual === true`) are preserved.
+ * - Quotes with `dateManual === false` always track today's date.
+ * - Legacy drafts (`dateManual === undefined`) auto-update when blank, missing a date,
+ *   or when their stored `date` matches their `createdAt`/`updatedAt` date.
+ */
+export function shouldAutoUpdateDate(q: Quotation): boolean {
+  if (q.dateManual === true) return false;
+  if (q.dateManual === false) return true;
+  const current = (q.date || "").trim();
+  if (!current) return true;
+  if (isBlankQuotation(q)) return true;
+  const createdDisplay = safeDisplayDate(q.createdAt);
+  const updatedDisplay = safeDisplayDate(q.updatedAt);
+  return current === createdDisplay || current === updatedDisplay;
+}
+
+/**
+ * Returns a copy of `q` with `date` updated to `now` if `shouldAutoUpdateDate(q)` is true
+ * and the date is stale. Otherwise returns `q` unchanged.
+ */
+export function refreshQuotationDateIfAuto(q: Quotation, now: Date = new Date()): Quotation {
+  if (!shouldAutoUpdateDate(q)) return q;
+  const today = displayDate(now);
+  if (q.date === today && q.dateManual === false) return q;
+  return {
+    ...q,
+    date: today,
+    dateManual: false,
   };
 }
 

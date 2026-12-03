@@ -56,6 +56,12 @@ export function isFathyTrigger(text) {
  * Check whether the user is asking Fathy to stop / sleep in this chat.
  */
 export function isFathyStopCommand(text) {
+  if (!text || typeof text !== "string") return false;
+  const rawTrimmed = text.replace(/[\u200B-\u200F\uFEFF]/g, "").trim();
+  if (/^xxx$/i.test(rawTrimmed)) {
+    return true;
+  }
+
   const norm = normalizeForTrigger(text);
   if (!norm) return false;
 

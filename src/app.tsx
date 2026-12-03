@@ -42,6 +42,31 @@ export function App() {
   // Subscribe to the store.
   useEffect(() => store.subscribe(setState), []);
 
+  // ---- Auto-sync date across midnight / PC sleep-wake / tab focus ---------
+  useEffect(() => {
+    if (isHeadlessPrint) return;
+    const syncDate = () => {
+      actions.syncTodayDate();
+    };
+    syncDate();
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncDate();
+    };
+
+    window.addEventListener("focus", syncDate);
+    window.addEventListener("pageshow", syncDate);
+    document.addEventListener("visibilitychange", onVisibility);
+    const intervalId = window.setInterval(syncDate, 60_000);
+
+    return () => {
+      window.removeEventListener("focus", syncDate);
+      window.removeEventListener("pageshow", syncDate);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [isHeadlessPrint]);
+
   // ---- Autosave & Cloud Sync ----------------------------------------------
   const saveTimer = useRef<number | null>(null);
   const cloudSyncTimer = useRef<number | null>(null);
@@ -132,6 +157,9 @@ export function App() {
   // ---- PDF / print --------------------------------------------------------
   const runExport = useCallback(
     async (raster: boolean) => {
+      if (!isHeadlessPrint && actions.syncTodayDate()) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
       const { quotation: current, company } = store.get();
       if (current.client?.trim()) {
         repo.saveQuotation(current);
@@ -264,7 +292,10 @@ export function App() {
           onNew={handleNew}
           onAddItem={handleAddItem}
           onDownloadPdf={handleDownloadPdf}
-          onSendWhatsapp={() => setShowWhatsapp(true)}
+          onSendWhatsapp={() => {
+            if (!isHeadlessPrint) actions.syncTodayDate();
+            setShowWhatsapp(true);
+          }}
           onPrint={handleDownloadPdf}
           onSettings={() => setShowSettings(true)}
           onClear={handleClear}

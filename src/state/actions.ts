@@ -9,6 +9,7 @@ import {
   SCHEMA_VERSION,
   emptyQuotation,
   migrateQuotation,
+  refreshQuotationDateIfAuto,
   type AppState,
   type Quotation,
   type TextAlignment,
@@ -45,7 +46,7 @@ function initialQuotation(): Quotation {
     }
   }
   const draft = repo.getDraft();
-  if (draft) return draft;
+  if (draft) return refreshQuotationDateIfAuto(draft);
   return makeFreshQuotation();
 }
 
@@ -59,6 +60,7 @@ function makeFreshQuotation(): Quotation {
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     date: displayDate(now),
+    dateManual: false,
     items: [{ id: uid("it"), name: "", qty: 1, price: 0 }],
     notes: company.defaultNotes.map((text) => ({ id: uid("n"), text })),
     approver: company.defaultApprover,
@@ -90,6 +92,7 @@ export function quotationFileName(q: Quotation): string {
 export interface SheetActions {
   setClient(value: string): void;
   setDate(value: string): void;
+  syncTodayDate(force?: boolean): boolean;
   setAttention(value: string): void;
   addAttention(): void;
   removeAttention(): void;
@@ -123,7 +126,40 @@ export const actions: SheetActions = {
     store.commit((d) => void (d.client = value), { field: "client" });
   },
   setDate(value) {
-    store.commit((d) => void (d.date = value), { field: "date" });
+    const today = displayDate(new Date());
+    const trimmed = value.trim();
+    store.commit(
+      (d) => {
+        d.date = value;
+        d.dateManual = trimmed !== "" && trimmed !== today;
+      },
+      { field: "date" },
+    );
+  },
+  syncTodayDate(force = false) {
+    const current = store.get().quotation;
+    const today = displayDate(new Date());
+    if (force) {
+      if (current.date === today && current.dateManual === false) return false;
+      store.commit(
+        (d) => {
+          d.date = today;
+          d.dateManual = false;
+        },
+        { silent: true },
+      );
+      return true;
+    }
+    const updated = refreshQuotationDateIfAuto(current);
+    if (updated === current) return false;
+    store.commit(
+      (d) => {
+        d.date = updated.date;
+        d.dateManual = updated.dateManual;
+      },
+      { silent: true },
+    );
+    return true;
   },
   setAttention(value) {
     store.commit((d) => void (d.attention = value), { field: "attention" });
@@ -286,6 +322,7 @@ export const actions: SheetActions = {
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
       date: displayDate(now),
+      dateManual: false,
     };
     store.replace({ ...store.get(), quotation: copy });
   },
@@ -300,12 +337,21 @@ export const actions: SheetActions = {
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
         date: displayDate(now),
+        dateManual: false,
         client: "",
       },
     });
   },
   loadQuotation(q) {
-    const normalized = { ...q, schemaVersion: SCHEMA_VERSION, updatedAt: new Date().toISOString() };
+    const today = displayDate(new Date());
+    const trimmedDate = (q.date || "").trim();
+    const isHistorical = Boolean(trimmedDate && trimmedDate !== today);
+    const normalized: Quotation = {
+      ...q,
+      dateManual: typeof q.dateManual === "boolean" ? q.dateManual : isHistorical,
+      schemaVersion: SCHEMA_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
     store.replace({ ...store.get(), quotation: normalized });
   },
   rememberItemName(name) {

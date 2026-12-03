@@ -219,11 +219,16 @@ export class FathyAgent {
     const isGroup = remoteJid.endsWith("@g.us");
     const triggeredByName = isFathyTrigger(text);
     const stopRequested = isFathyStopCommand(text);
-    const sessionActive = this.contextStore.isSessionActive(remoteJid);
+    const sessionActive =
+      this.contextStore.isSessionActive(remoteJid) ||
+      (remoteJidAlt ? this.contextStore.isSessionActive(remoteJidAlt) : false);
 
     // Handle explicit stop / sleep command
-    if (stopRequested && (sessionActive || triggeredByName)) {
+    if (stopRequested && (sessionActive || triggeredByName || quotedIsFathy)) {
       this.contextStore.deactivateSession(remoteJid);
+      if (remoteJidAlt && remoteJidAlt !== remoteJid) {
+        this.contextStore.deactivateSession(remoteJidAlt);
+      }
       const byeText = this.formatOutgoingReply(
         "تمام، أنا هاقف دلوقتي 👌 وقت ما تحتاجني تاني نادي عليّا بـ *فتحي* أو *Fathy* وهكون معاك فوراً.",
       );

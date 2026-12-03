@@ -28,6 +28,7 @@ import {
   type QuoteMediaKind,
   type RenderedQuoteMedia,
 } from "../utils/quoteMedia";
+import { localISODate } from "../utils/id";
 import {
   resolveEvolutionConfig,
   sendQuotationMedia,
@@ -295,7 +296,7 @@ export function WhatsappDialog({ quotation, company, onClose, onToast }: Whatsap
 
     const caption = quotation.client
       ? `عرض سعر — ${quotation.client}`
-      : `عرض سعر — ${quotation.number || new Date().toISOString().slice(0, 10)}`;
+      : `عرض سعر — ${quotation.number || localISODate()}`;
 
     const nextErrors: Record<string, string> = {};
     const nextSuccess: string[] = [];

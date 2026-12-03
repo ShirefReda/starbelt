@@ -76,11 +76,17 @@ describe("Fathy AI Trigger & Normalization", () => {
     }
   });
 
-  it("detects Arabic and English stop commands", () => {
+  it("detects Arabic, English, and exact 'xxx' stop commands", () => {
     expect(isFathyStopCommand("خلاص يا فتحي")).toBe(true);
     expect(isFathyStopCommand("اسكت يا فتحى")).toBe(true);
     expect(isFathyStopCommand("stop fathy")).toBe(true);
     expect(isFathyStopCommand("fathy off")).toBe(true);
+    expect(isFathyStopCommand("xxx")).toBe(true);
+    expect(isFathyStopCommand("XXX")).toBe(true);
+    expect(isFathyStopCommand(" xxx ")).toBe(true);
+    expect(isFathyStopCommand("xxxx")).toBe(false);
+    expect(isFathyStopCommand("xx")).toBe(false);
+    expect(isFathyStopCommand("hello xxx")).toBe(false);
     expect(isFathyStopCommand("يا فتحي احسب السعر")).toBe(false);
   });
 
@@ -284,6 +290,60 @@ describe("Fathy AI Full Chat Context & Orchestration", () => {
     });
     expect(r5.results?.[0]?.action).toBe("session_deactivated");
     expect(store.isSessionActive(jid)).toBe(false);
+
+    // 6. Follow-up message after stop -> remains silent until called again
+    const r6 = await agent.handleWebhookPayload({
+      event: "messages.upsert",
+      instance: "starbelt",
+      data: {
+        key: { id: "u-5", remoteJid: jid, fromMe: false },
+        pushName: "عميل ستار بيلت",
+        messageTimestamp: 1700000055,
+        message: { conversation: "تمام شكراً" },
+      },
+    });
+    expect(r6.results?.[0]?.skipped).toBe(true);
+    expect(r6.results?.[0]?.reason).toBe("buffered_sleeping");
+
+    // 7. Calling Fathy again wakes him up, and sending exact "xxx" stops him again until called again
+    const r7 = await agent.handleWebhookPayload({
+      event: "messages.upsert",
+      instance: "starbelt",
+      data: {
+        key: { id: "u-6", remoteJid: jid, fromMe: false },
+        pushName: "عميل ستار بيلت",
+        messageTimestamp: 1700000060,
+        message: { conversation: "يا فتحي رجعتلك" },
+      },
+    });
+    expect(r7.results?.[0]?.replied).toBe(true);
+    expect(store.isSessionActive(jid)).toBe(true);
+
+    const r8 = await agent.handleWebhookPayload({
+      event: "messages.upsert",
+      instance: "starbelt",
+      data: {
+        key: { id: "u-7", remoteJid: jid, fromMe: true },
+        pushName: "Owner",
+        messageTimestamp: 1700000070,
+        message: { conversation: "xxx" },
+      },
+    });
+    expect(r8.results?.[0]?.action).toBe("session_deactivated");
+    expect(store.isSessionActive(jid)).toBe(false);
+
+    const r9 = await agent.handleWebhookPayload({
+      event: "messages.upsert",
+      instance: "starbelt",
+      data: {
+        key: { id: "u-8", remoteJid: jid, fromMe: false },
+        pushName: "عميل ستار بيلت",
+        messageTimestamp: 1700000080,
+        message: { conversation: "لو سمحت ممكن سؤال؟" },
+      },
+    });
+    expect(r9.results?.[0]?.skipped).toBe(true);
+    expect(r9.results?.[0]?.reason).toBe("buffered_sleeping");
   });
 
   it("cleans thinking tags, splits long WhatsApp messages, and builds agy-api provider chain exclusively", () => {
